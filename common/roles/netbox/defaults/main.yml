@@ -1,0 +1,53 @@
+---
+# vars/_distr
+# netbox_packages:
+
+# netbox_reverse_proxy_ip
+
+netbox_git_repo: https://github.com/netbox-community/netbox.git
+netbox_git_dest: "{{ netbox_root_dir }}-{{ netbox_version }}"
+netbox_version: v4.7.7
+netbox_user: "netbox"
+netbox_group: "netbox"
+netbox_root_dir: /opt/netbox
+netbox_work_dir: "{{ netbox_root_dir }}/netbox"
+netbox_dirs:
+  - path: "{{ netbox_root_dir }}"
+
+netbox_db_name: "netbox"
+netbox_db_user: "netbox"
+netbox_db_password: "{{ vault_netbox.db_password }}"
+
+netbox_redis_host: localhost
+netbox_redis_port: 6379
+netbox_redis_user: ""
+netbox_redis_password: ""
+netbox_redis_ssl: false
+
+netbox_gunicorn_bind: "127.0.0.1:8001"
+netbox_gunicorn_workers: 2
+netbox_gunicorn_threads: 3
+netbox_gunicorn_timeout: 120
+netbox_gunicorn_max_requests: 5000
+netbox_gunicorn_max_requests_jitter: 500
+
+netbox_secret_key: "{{ vault_netbox.secret_key }}"
+netbox_api_token_peppers: "{{ vault_netbox.api_token_peppers }}"
+#   1: ""
+netbox_allowed_hosts:
+  - netbox.r.ratners.ru
+  - r-netbox1.r.ratners.ru
+  - 192.168.126.52
+netbox_bind: 127.0.0.1:8000
+
+netbox_superuser_name: admin
+netbox_superuser_email: arsenyratner@gmail.com
+netbox_superuser_password: "{{ vault_netbox.superuser_password }}"
+netbox_superuser_api_token: "{{ vault_netbox.superuser_api_token }}"
+
+netbox_required_vars:
+  - netbox_secret_key
+  - netbox_api_token_peppers
+  - netbox_superuser_password
+  - netbox_superuser_api_token
+...

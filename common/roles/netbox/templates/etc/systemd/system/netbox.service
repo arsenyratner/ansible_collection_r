@@ -1,0 +1,20 @@
+[Unit]
+Description=NetBox WSGI Service
+Documentation=https://netboxlabs.com
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ netbox_user | default('netbox') }}
+Group={{ netbox_user | default('netbox') }}
+PIDFile=/var/tmp/netbox.pid
+WorkingDirectory={{ netbox_work_dir }}
+ExecStart={{ netbox_root_dir }}/venv/bin/gunicorn --pid /var/tmp/netbox.pid --pythonpath {{ netbox_work_dir }} --config {{ netbox_root_dir }}/gunicorn.py netbox.wsgi
+
+Restart=on-failure
+RestartSec=30
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

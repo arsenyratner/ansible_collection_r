@@ -1,0 +1,12 @@
+[Unit]
+Description=NetBox Housekeeping Service
+Documentation=https://netboxlabs.com
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User={{ netbox_user | default('netbox') }}
+Group={{ netbox_user | default('netbox') }}
+WorkingDirectory={{ netbox_work_dir }}
+ExecStart={{ netbox_root_dir }}/venv/bin/python3 {{ netbox_work_dir }}/manage.py housekeeping

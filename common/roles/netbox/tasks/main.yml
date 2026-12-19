@@ -1,0 +1,246 @@
+---
+- name: check required variables
+  run_once: true
+  no_log: true
+  ansible.builtin.assert:
+    that:
+      - vars[netbox_item] is defined
+      - vars[netbox_item] is not none
+      - vars[netbox_item] | string | trim | length > 0
+    fail_msg: "Define variable '{{ netbox_item }}' "
+    success_msg: "Variable '{{ netbox_item }}' defined"
+  loop: "{{ netbox_required_vars }}"
+  loop_control:
+    loop_var: netbox_item
+
+- name: groupadd
+  become: true
+  ansible.builtin.group:
+    system: true
+    state: present
+    name: "{{ netbox_group }}"
+
+- name: useradd
+  become: true
+  ansible.builtin.user:
+    state: present
+    system: true
+    create_home: true
+    shell: /usr/sbin/nologin
+    home: "/var/lib/netbox"
+    name: "{{ netbox_user }}"
+    group: "{{ netbox_user }}"
+
+- name: usermod
+  become: true
+  ansible.builtin.user:
+    append: true
+    groups: "{{ netbox_group }}"
+    name: "{{ 'www-data' if ansible_os_family == 'Debian' else 'nginx' }}"
+
+- name: systemctl start postgresql
+  become: true
+  ansible.builtin.systemd_service:
+    enabled: true
+    state: started
+    name: postgresql.service
+
+- name: PostgreSQL create user
+  become: true
+  become_user: postgres
+  community.postgresql.postgresql_user:
+    state: present
+    role_attr_flags: LOGIN
+    name: "{{ netbox_db_user }}"
+    password: "{{ netbox_db_password }}"
+
+- name: PostgreSQL create database
+  become: true
+  become_user: postgres
+  community.postgresql.postgresql_db:
+    state: present
+    owner: "{{ netbox_db_user }}"
+    name: "{{ netbox_db_name }}"
+
+- name: PostgreSQL grant all privileges
+  become: true
+  become_user: postgres
+  community.postgresql.postgresql_privs:
+    state: present
+    type: schema
+    objs: public
+    privs: ALL
+    login_db: "{{ netbox_db_name }}"
+    role: "{{ netbox_db_user }}"
+
+- name: systemctl start redis-server
+  become: true
+  ansible.builtin.service:
+    enabled: true
+    state: started
+    name: redis-server
+
+- name: create git dest
+  become: true
+  ansible.builtin.file:
+    state: directory
+    owner: "{{ netbox_user }}"
+    group: "{{ netbox_group }}"
+    mode: "0750"
+    path: "{{ netbox_git_dest }}"
+
+- name: git clone
+  become: true
+  become_user: "{{ netbox_user }}"
+  ansible.builtin.git:
+    force: false
+    repo: "{{ netbox_git_repo }}"
+    dest: "{{ netbox_git_dest }}"
+    version: "{{ netbox_version }}"
+  ignore_errors: true
+
+- name: link root dir
+  become: true
+  ansible.builtin.file:
+    state: link
+    src: "{{ netbox_git_dest }}"
+    dest: "{{ netbox_root_dir }}"
+
+- name: pip install -r
+  become: true
+  become_user: "{{ netbox_user }}"
+  ansible.builtin.pip:
+    virtualenv_command: python3 -m venv
+    virtualenv: "{{ netbox_root_dir }}/venv"
+    requirements: "{{ netbox_git_dest }}/requirements.txt"
+
+- name: configuration.py
+  become: true
+  # notify:
+  #   - restart netbox
+  #   - restart netbox-rq
+  ansible.builtin.template:
+    src: netbox_work_dir/netbox/configuration.py
+    mode: "0640"
+    owner: root
+    group: "{{ netbox_user }}"
+    dest: "{{ netbox_work_dir }}/netbox/configuration.py"
+
+- name: migrate
+  become: true
+  become_user: "{{ netbox_user }}"
+  community.general.django_manage:
+    command: migrate
+    project_path: "{{ netbox_work_dir }}"
+    virtualenv: "{{ netbox_root_dir }}/venv"
+
+- name: collectstatic
+  become: true
+  become_user: "{{ netbox_user }}"
+  community.general.django_manage:
+    command: collectstatic --no-input
+    project_path: "{{ netbox_work_dir }}"
+    virtualenv: "{{ netbox_root_dir }}/venv"
+
+- name: superuser
+  become: true
+  become_user: "{{ netbox_user }}"
+  no_log: false
+  changed_when: "'CHANGED' in netbox_superuser_result.stdout"
+  register: netbox_superuser_result
+  environment:
+    NB_USER: "{{ netbox_superuser_name }}"
+    NB_EMAIL: "{{ netbox_superuser_email }}"
+    NB_PASS: "{{ netbox_superuser_password }}"
+    NB_TOKEN: "{{ netbox_superuser_api_token }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ netbox_root_dir }}/venv/bin/python3"
+      - "{{ netbox_work_dir }}/manage.py"
+      - shell
+      - --no-imports
+    stdin: |
+      import os
+      from django.contrib.auth import get_user_model
+      from users.models import Token
+
+      User = get_user_model()
+      u, created = User.objects.get_or_create(
+          username=os.environ['NB_USER'],
+          defaults={
+              'email': os.environ['NB_EMAIL'],
+              'is_superuser': True,
+          }
+      )
+      if created:
+          u.set_password(os.environ['NB_PASS'])
+          u.save()
+
+      t_created = False
+      full_token = os.environ.get('NB_TOKEN', '')
+      token_parts = full_token.split('.') if full_token.startswith('nbt_') and '.' in full_token else []
+      if len(token_parts) == 3 and not Token.objects.filter(user=u, key=token_parts[1]).exists():
+          t = Token(
+              user=u,
+              version=2,
+              key=token_parts[1],
+              token=token_parts[2],
+              description='Ansible dynamic inventory',
+          )
+          t.save()
+          t_created = True
+
+      print('CHANGED' if (created or t_created) else 'OK')
+
+- name: gunicorn.py
+  become: true
+  notify: restart netbox
+  ansible.builtin.template:
+    src: netbox_root_dir/gunicorn.py
+    mode: "0640"
+    owner: root
+    group: "{{ netbox_group }}"
+    dest: "{{ netbox_root_dir }}/gunicorn.py"
+
+- name: /etc/systemd/system/netbox.service
+  become: true
+  notify:
+    - restart netbox
+  ansible.builtin.template:
+    src: etc/systemd/system/netbox.service
+    mode: "0644"
+    owner: root
+    group: root
+    dest: "/etc/systemd/system/netbox.service"
+
+- name: /etc/systemd/system/netbox-rq.service
+  become: true
+  notify:
+    - restart netbox-rq
+  ansible.builtin.template:
+    src: etc/systemd/system/netbox-rq.service
+    owner: root
+    group: root
+    mode: "0644"
+    dest: "/etc/systemd/system/netbox-rq.service"
+
+- name: /etc/systemd/system/netbox-housekeeping.service
+  become: true
+  notify: restart netbox-housekeeping
+  ansible.builtin.template:
+    src: etc/systemd/system/netbox-housekeeping.service
+    owner: root
+    group: root
+    mode: "0644"
+    dest: "/etc/systemd/system/netbox-housekeeping.service"
+
+- name: /etc/systemd/system/netbox-housekeeping.timer
+  become: true
+  notify: restart netbox-housekeeping
+  ansible.builtin.template:
+    src: etc/systemd/system/netbox-housekeeping.timer
+    owner: root
+    group: root
+    mode: "0644"
+    dest: "/etc/systemd/system/netbox-housekeeping.timer"
+...

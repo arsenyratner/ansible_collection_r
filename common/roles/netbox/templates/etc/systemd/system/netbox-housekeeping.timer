@@ -1,0 +1,11 @@
+[Unit]
+Description=Run NetBox Housekeeping Daily
+Documentation=https://netboxlabs.com
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

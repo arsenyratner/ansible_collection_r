@@ -1,0 +1,34 @@
+---
+- name: systemctl daemon-reload
+  become: true
+  ansible.builtin.systemd:
+    daemon_reload: true
+  listen: 
+    - restart netbox
+    - restart netbox-rq
+    - restart netbox-housekeeping
+
+- name: systemctl restart netbox-housekeeping.timer
+  become: true
+  ansible.builtin.systemd:
+    enabled: true
+    state: restarted
+    name: "netbox-housekeeping.timer"
+  listen: restart netbox-housekeeping
+
+- name: systemctl restart netbox
+  become: true
+  ansible.builtin.systemd:
+    enabled: true
+    state: restarted
+    name: "netbox-rq"
+  listen: restart netbox-rq
+
+- name: systemctl restart nginx
+  become: true
+  ansible.builtin.systemd:
+    enabled: true
+    state: restarted
+    name: "nginx"
+  listen: restart nginx
+...

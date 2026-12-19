@@ -1,0 +1,20 @@
+[Unit]
+Description=NetBox Request Queue Worker
+Documentation=https://netboxlabs.com
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+PartOf=netbox.service
+
+[Service]
+Type=simple
+User={{ netbox_user }}
+Group={{ netbox_user }}
+WorkingDirectory={{ netbox_work_dir }}
+ExecStart={{ netbox_root_dir }}/venv/bin/python3 {{ netbox_work_dir }}/manage.py rqworker high default low
+
+Restart=on-failure
+RestartSec=30
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,33 @@
+---
+- name: install packages
+  ansible.builtin.apt:
+    name: "{{ netbox_packages }}"
+    state: present
+    update_cache: true
+
+- name: /etc/nginx/sites-available/netbox.conf
+  become: true
+  notify: restart nginx
+  ansible.builtin.template:
+    src: etc/nginx/sites-available/netbox.conf
+    owner: root
+    group: root
+    mode: "0644"
+    dest: "/etc/nginx/sites-available/netbox.conf"
+
+- name: rm /etc/nginx/sites-enabled/default
+  become: true
+  notify: restart nginx
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+
+- name: enable netbox site
+  become: true
+  notify: restart nginx
+  ansible.builtin.file:
+    state: link
+    src: /etc/nginx/sites-available/netbox.conf
+    dest: /etc/nginx/sites-enabled/netbox.conf
+
+...
