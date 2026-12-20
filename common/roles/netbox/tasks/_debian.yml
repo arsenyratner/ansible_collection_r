@@ -1,5 +1,6 @@
 ---
 - name: install packages
+  become: true
   ansible.builtin.apt:
     name: "{{ netbox_packages }}"
     state: present
