@@ -18,15 +18,41 @@
       check_mode: true
       register: general_aptlistupgradable_result
 
+    # - name: apt list upgradable
+    #   ansible.builtin.debug:
+    #     msg: >-
+    #       {{
+    #         general_aptlistupgradable_result.stdout_lines
+    #         | select('match', '^Inst')
+    #         | map('regex_replace', '^Inst (\S+).*', '\1')
+    #         | list 
+    #       }}
+    #   when: general_aptlistupgradable_result.stdout_lines is defined
+
     - name: apt list upgradable
       ansible.builtin.debug:
         msg: >-
-          {{
-            general_aptlistupgradable_result.stdout_lines
-            | select('match', '^Inst')
-            | map('regex_replace', '^Inst (\\S+).*', '\\1')
-            | list 
-          }}
+          to_install: >-
+            {{
+              general_aptlistupgradable_result.stdout_lines
+              | select('match', '^Inst ')
+              | map('regex_replace', '^Inst (\S+).*', '\1')
+              | list
+            }}
+          to_remove: >-
+            {{
+              general_aptlistupgradable_result.stdout_lines
+              | select('match', '^Remv ')
+              | map('regex_replace', '^Remv (\S+).*', '\2')
+              | list
+            }}
+          to_purge: >-
+            {{
+              general_aptlistupgradable_result.stdout_lines
+              | select('match', '^Purg ')
+              | map('regex_replace', '^Purg (\S+).*', '\2')
+              | list
+            }}
       when: general_aptlistupgradable_result.stdout_lines is defined
 
     - name: apt upgrade
