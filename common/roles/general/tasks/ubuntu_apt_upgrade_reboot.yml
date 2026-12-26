@@ -29,7 +29,7 @@
     #       }}
     #   when: general_aptlistupgradable_result.stdout_lines is defined
 
-    - name: apt list upgradable
+    - name: debug apt install remove purge
       ansible.builtin.debug:
         msg: >-
           to_install: >-
